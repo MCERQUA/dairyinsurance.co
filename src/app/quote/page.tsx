@@ -6,6 +6,8 @@ import { Navbar } from "@/components/sections/Navbar";
 import { Footer } from "@/components/sections/Footer";
 import { FadeIn } from "@/components/animations/FadeIn";
 import { SITE } from "@/lib/site";
+import AcordYnStep from "@/components/forms/AcordYnStep";
+import { ynStepFieldNames, ynStepPayload, validateYnStep } from "@/lib/acordYnSpec";
 
 // Dairy-specific coverage options
 const COVERAGE_OPTIONS = [
@@ -25,21 +27,37 @@ export default function QuotePage() {
     herdSize: "", milkingSystem: "", hasLagoon: "",
     employeeCount: "", coverageNeeded: "", state: "", message: "",
   });
+  // ACORD 125/126 underwriting answers live in their own state (canonical names, see acordYnSpec.ts).
+  const [yn, setYn] = useState<Record<string, string>>({});
+  const setYnVal = (k: string, v: string) => setYn((prev) => ({ ...prev, [k]: v }));
+  const [ynError, setYnError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLoading(true);
     setError(false);
+    const problem = validateYnStep(yn);
+    if (problem) {
+      setYnError(problem.msg);
+      document.getElementById(`f-${problem.key}`)?.focus();
+      return;
+    }
+    setYnError("");
+    setLoading(true);
     try {
       const form = e.currentTarget;
       const data = new FormData(form);
+      // The underwriting radios carry a name for keyboard grouping only: drop them and post the
+      // validated payload instead (an unanswered question is never sent, never defaulted to "No").
+      for (const k of ynStepFieldNames()) data.delete(k);
+      const params = new URLSearchParams(data as unknown as Record<string, string>);
+      for (const [k, v] of Object.entries(ynStepPayload(yn))) params.set(k, v);
       const res = await fetch("/", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(data as unknown as Record<string, string>).toString(),
+        body: params.toString(),
       });
       if (!res.ok) throw new Error("submit failed");
       setSubmitted(true);
@@ -61,7 +79,7 @@ export default function QuotePage() {
         required={required}
         value={formData[name]}
         onChange={(e) => setFormData({ ...formData, [name]: e.target.value })}
-        className="w-full px-4 py-2.5 border border-border rounded-lg font-body text-sm text-bark focus:outline-none focus:border-forest-green bg-white"
+        className="w-full min-h-11 px-4 py-2.5 border border-border rounded-lg font-body text-sm text-bark focus:outline-none focus:border-forest-green bg-white"
       />
     </div>
   );
@@ -76,7 +94,7 @@ export default function QuotePage() {
         required={required}
         value={formData[name]}
         onChange={(e) => setFormData({ ...formData, [name]: e.target.value })}
-        className="w-full px-4 py-2.5 border border-border rounded-lg font-body text-sm text-bark focus:outline-none focus:border-forest-green bg-white"
+        className="w-full min-h-11 px-4 py-2.5 border border-border rounded-lg font-body text-sm text-bark focus:outline-none focus:border-forest-green bg-white"
       >
         <option value="">Select...</option>
         {options.map((o) => <option key={o} value={o}>{o}</option>)}
@@ -171,8 +189,21 @@ export default function QuotePage() {
                             value={formData.message}
                             onChange={(e) => setFormData({ ...formData, message: e.target.value })}
                             placeholder="Any specific coverage requirements, livestock or equipment details, questions..."
-                            className="w-full px-4 py-2.5 border border-border rounded-lg font-body text-sm text-bark focus:outline-none focus:border-forest-green resize-none bg-white"
+                            className="w-full min-h-11 px-4 py-2.5 border border-border rounded-lg font-body text-sm text-bark focus:outline-none focus:border-forest-green resize-none bg-white"
                           />
+                        </div>
+
+                        <div className="border-t border-border pt-6">
+                          <h3 className="font-heading text-xl text-bark font-bold mb-1">
+                            Underwriting questions <span className="text-muted text-sm font-normal">(optional)</span>
+                          </h3>
+                          <p className="font-body text-sm text-muted mb-5">
+                            The standard ACORD application questions. Answering now speeds up your quote.
+                          </p>
+                          <AcordYnStep vals={yn} setVal={setYnVal} />
+                          {ynError && (
+                            <p role="alert" className="mt-4 font-body text-sm font-bold text-ember-orange">{ynError}</p>
+                          )}
                         </div>
 
                         {error && (
